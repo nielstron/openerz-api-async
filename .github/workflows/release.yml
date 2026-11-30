@@ -3,23 +3,39 @@ on:
   push:
     tags:
       - "*.*.*"
-# creating the GitHub release needs write access, the default token is read-only
-permissions:
-  contents: write
 jobs:
   build:
+    name: Build and publish to PyPI
     runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/openerz-api-async
+    permissions:
+      # creating the GitHub release
+      contents: write
+      # trusted publishing to PyPI
+      id-token: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Build package
+        run: |
+          pip install flit
+          flit build
+
       # If there isn't a release for this version, create a new one.
       - uses: ncipollo/release-action@v1
         with:
+          artifacts: "dist/*"
           generateReleaseNotes: true
           makeLatest: true
           prerelease: false
           skipIfReleaseExists: true
 
-      - name: To PyPI using Flit
-        uses: AsifArmanRahman/to-pypi-using-flit@v1
-        with:
-          password: ${{ secrets.PYPI_TOKEN }}
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
