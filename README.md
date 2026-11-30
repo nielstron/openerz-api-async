@@ -5,7 +5,7 @@
 
 An asynchronous Python client for the [OpenERZ](https://openerz.metaodi.ch) API, which publishes the waste collection calendars of Entsorgung + Recycling Zürich and several other Swiss municipalities.
 
-It is based on [openerz-api](https://github.com/misialq/openerz-api) by Michał Ziemski, rewritten for asyncio with explicit errors and request timeouts.
+It is based on [openerz-api](https://github.com/misialq/openerz-api) by Michał Ziemski, rewritten for asyncio.
 
 ## Installation
 
@@ -46,7 +46,7 @@ asyncio.run(main())
 
 ## Errors and timeouts
 
-The client never returns `None` for a failed request. It raises an `OpenERZError`:
+The client raises an `OpenERZError` for failures:
 
 - `OpenERZConnectionError` if the API cannot be reached or does not answer within the timeout (10 seconds by default, set with `OpenERZClient(session, timeout=...)`).
 - `OpenERZResponseError` if the API returns an error status or an unexpected response.
