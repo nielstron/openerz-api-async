@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -104,7 +105,7 @@ async def test_get_next_pickup(api: tuple[FakeAPI, OpenERZClient]) -> None:
         "end": "2027-11-30",
         "sort": "date",
         "offset": "0",
-        "limit": "1",
+        "limit": "10",
         "lang": "en",
     }
     assert fake.requests[0].headers["accept"] == "application/json"
@@ -133,6 +134,73 @@ async def test_get_next_pickup_region_and_area(
     assert fake.params["region"] == "horgen"
     assert fake.params["area"] == "A"
     assert "zip" not in fake.params
+
+
+async def test_get_next_pickup_region_wide(api: tuple[FakeAPI, OpenERZClient]) -> None:
+    """Pickups for the whole region are returned for an area."""
+    fake, client = api
+    fake.reply(
+        "/api/calendar.json",
+        {"result": [{**PAPER_8001, "region": "horgen", "zip": 8810, "area": ""}]},
+    )
+
+    pickup = await client.get_next_pickup("paper", region="horgen", area="A")
+
+    assert pickup is not None
+    assert pickup.area == ""
+
+
+async def test_get_next_pickup_skips_mismatch(
+    api: tuple[FakeAPI, OpenERZClient],
+) -> None:
+    """A first entry dropped by the filter check does not hide the next pickup."""
+    fake, client = api
+    fake.reply(
+        "/api/calendar.json",
+        {"result": [{**PAPER_8001, "zip": 8002}, {**PAPER_8001, "date": "2026-12-23"}]},
+    )
+
+    pickup = await client.get_next_pickup("paper", zip_code=8001)
+
+    assert pickup is not None
+    assert pickup.date == date(2026, 12, 23)
+
+
+async def test_get_pickups_pages(api: tuple[FakeAPI, OpenERZClient]) -> None:
+    """All pages are fetched until the total count is reached."""
+    fake, client = api
+    entries = [{**PAPER_8001, "date": f"2026-{month:02d}-01"} for month in range(1, 13)]
+
+    def page() -> web.StreamResponse:
+        query = fake.requests[-1].query
+        offset, limit = int(query["offset"]), int(query["limit"])
+        return web.json_response(
+            {
+                "_metadata": {"total_count": len(entries)},
+                "result": entries[offset : offset + limit],
+            }
+        )
+
+    fake.responses["/api/calendar.json"] = page
+    with patch("openerz_api_async.client.PAGE_SIZE", 5):
+        pickups = await client.get_pickups("paper", zip_code=8001)
+
+    assert [pickup.date.month for pickup in pickups] == list(range(1, 13))
+    assert [request.query["offset"] for request in fake.requests] == ["0", "5", "10"]
+
+
+async def test_get_pickups_limit(api: tuple[FakeAPI, OpenERZClient]) -> None:
+    """The limit caps the number of entries requested."""
+    fake, client = api
+    fake.reply(
+        "/api/calendar.json",
+        {"_metadata": {"total_count": 100}, "result": [PAPER_8001] * 3},
+    )
+
+    pickups = await client.get_pickups("paper", zip_code=8001, limit=3)
+
+    assert len(pickups) == 3
+    assert fake.params["limit"] == "3"
 
 
 async def test_get_pickups_without_location(api: tuple[FakeAPI, OpenERZClient]) -> None:
@@ -208,7 +276,15 @@ async def test_invalid_json(api: tuple[FakeAPI, OpenERZClient]) -> None:
         await client.get_next_pickup("paper", zip_code=8001)
 
 
-@pytest.mark.parametrize("payload", [{"error": "unknown"}, ["not", "an", "object"]])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"error": "unknown"},
+        ["not", "an", "object"],
+        {"result": None},
+        {"result": {"region": "zurich"}},
+    ],
+)
 async def test_missing_result(
     api: tuple[FakeAPI, OpenERZClient], payload: object
 ) -> None:
@@ -249,6 +325,14 @@ async def test_list_regions(api: tuple[FakeAPI, OpenERZClient]) -> None:
 
     assert await client.list_regions() == ["adliswil", "zurich"]
     assert fake.params == {}
+
+
+async def test_list_regions_invalid(api: tuple[FakeAPI, OpenERZClient]) -> None:
+    fake, client = api
+    fake.reply("/api/parameter/regions", {"result": ["zurich", 1]})
+
+    with pytest.raises(OpenERZResponseError, match="invalid list"):
+        await client.list_regions()
 
 
 async def test_list_types(api: tuple[FakeAPI, OpenERZClient]) -> None:
