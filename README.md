@@ -53,11 +53,6 @@ The client raises an `OpenERZError` for failures:
 
 `get_next_pickup` returns `None` only when there is no pickup in the requested period.
 
-## Releasing
-
-Bump `version` in `pyproject.toml`, commit, and push a matching tag, for example `0.1.1`.
-The release workflow creates the GitHub release and publishes the package to PyPI.
-
 ## License
 
 MIT, see [LICENSE.txt](LICENSE.txt).
